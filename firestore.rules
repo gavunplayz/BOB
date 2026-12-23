@@ -9,6 +9,9 @@ service cloud.firestore {
     function nationAfter(uid) {
       return getAfter(/databases/$(database)/documents/nations/$(uid));
     }
+    function tileAfterOwnedBy(uid, tileId) {
+      return getAfter(/databases/$(database)/documents/tileOwnership/$(tileId)).data.ownerId == uid;
+    }
     match /worlds/season3 {
       allow read: if true;
       // Website clients cannot create, change, or delete the official world seed.
@@ -21,11 +24,11 @@ service cloud.firestore {
         && request.resource.data.keys().hasOnly(['nationId','createdAt'])
         && request.resource.data.nationId == uid
         && nationAfter(uid).data.ownerId == uid
-        && getAfter(/databases/$(database)/documents/tileOwnership/$(nationAfter(uid).data.capitalTile)).data.ownerId == uid;
+        && tileAfterOwnedBy(uid, nationAfter(uid).data.capitalTile);
       allow update, delete: if false;
     }
     match /nations/{uid} {
-      allow read: if signedIn();
+      allow read: if true;
       allow create: if owns(uid)
         && request.resource.data.ownerId == uid
         && request.resource.data.name is string
@@ -34,19 +37,27 @@ service cloud.firestore {
         && request.resource.data.color.matches('^#[0-9A-Fa-f]{6}$')
         && request.resource.data.tileIds is list
         && request.resource.data.tileIds.size() == 7
+        && request.resource.data.tileIds.toSet().size() == 7
         && request.resource.data.capitalTile is string
         && request.resource.data.tileIds.hasAny([request.resource.data.capitalTile])
         && profileAfter(uid).data.nationId == uid
-        && getAfter(/databases/$(database)/documents/tileOwnership/$(request.resource.data.capitalTile)).data.ownerId == uid;
+        && tileAfterOwnedBy(uid, request.resource.data.tileIds[0])
+        && tileAfterOwnedBy(uid, request.resource.data.tileIds[1])
+        && tileAfterOwnedBy(uid, request.resource.data.tileIds[2])
+        && tileAfterOwnedBy(uid, request.resource.data.tileIds[3])
+        && tileAfterOwnedBy(uid, request.resource.data.tileIds[4])
+        && tileAfterOwnedBy(uid, request.resource.data.tileIds[5])
+        && tileAfterOwnedBy(uid, request.resource.data.tileIds[6]);
       allow update, delete: if false;
     }
     match /tileOwnership/{tileId} {
-      allow read: if signedIn();
+      allow read: if true;
       allow create: if signedIn()
         && request.resource.data.ownerId == request.auth.uid
         && request.resource.data.nationId == request.auth.uid
         && nationAfter(request.auth.uid).data.ownerId == request.auth.uid
         && profileAfter(request.auth.uid).data.nationId == request.auth.uid
+        && nationAfter(request.auth.uid).data.tileIds.hasAny([tileId])
         && request.resource.data.nationName == nationAfter(request.auth.uid).data.name
         && request.resource.data.color == nationAfter(request.auth.uid).data.color
         && request.resource.data.keys().hasOnly(['ownerId','nationId','nationName','color','q','r','terrain']);
