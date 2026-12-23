@@ -1,67 +1,42 @@
 rules_version = '2';
 service cloud.firestore {
-  match /databases/{database}/documents {
-    function signedIn() { return request.auth != null; }
-    function owns(uid) { return signedIn() && request.auth.uid == uid; }
-    function profileAfter(uid) {
-      return getAfter(/databases/$(database)/documents/profiles/$(uid));
-    }
-    function nationAfter(uid) {
-      return getAfter(/databases/$(database)/documents/nations/$(uid));
-    }
-    function tileAfterOwnedBy(uid, tileId) {
-      return getAfter(/databases/$(database)/documents/tileOwnership/$(tileId)).data.ownerId == uid;
-    }
-    match /worlds/season3 {
-      allow read: if true;
-      // Website clients cannot create, change, or delete the official world seed.
-      // Publish world settings through a trusted backend using the Firebase Admin SDK.
-      allow write: if false;
-    }
-    match /profiles/{uid} {
-      allow read: if owns(uid);
-      allow create: if owns(uid)
-        && request.resource.data.keys().hasOnly(['nationId','createdAt'])
-        && request.resource.data.nationId == uid
-        && nationAfter(uid).data.ownerId == uid
-        && tileAfterOwnedBy(uid, nationAfter(uid).data.capitalTile);
-      allow update, delete: if false;
-    }
-    match /nations/{uid} {
-      allow read: if true;
-      allow create: if owns(uid)
-        && request.resource.data.ownerId == uid
-        && request.resource.data.name is string
-        && request.resource.data.name.size() >= 3
-        && request.resource.data.name.size() <= 28
-        && request.resource.data.color.matches('^#[0-9A-Fa-f]{6}$')
-        && request.resource.data.tileIds is list
-        && request.resource.data.tileIds.size() == 7
-        && request.resource.data.tileIds.toSet().size() == 7
-        && request.resource.data.capitalTile is string
-        && request.resource.data.tileIds.hasAny([request.resource.data.capitalTile])
-        && profileAfter(uid).data.nationId == uid
-        && tileAfterOwnedBy(uid, request.resource.data.tileIds[0])
-        && tileAfterOwnedBy(uid, request.resource.data.tileIds[1])
-        && tileAfterOwnedBy(uid, request.resource.data.tileIds[2])
-        && tileAfterOwnedBy(uid, request.resource.data.tileIds[3])
-        && tileAfterOwnedBy(uid, request.resource.data.tileIds[4])
-        && tileAfterOwnedBy(uid, request.resource.data.tileIds[5])
-        && tileAfterOwnedBy(uid, request.resource.data.tileIds[6]);
-      allow update, delete: if false;
-    }
-    match /tileOwnership/{tileId} {
-      allow read: if true;
-      allow create: if signedIn()
-        && request.resource.data.ownerId == request.auth.uid
-        && request.resource.data.nationId == request.auth.uid
-        && nationAfter(request.auth.uid).data.ownerId == request.auth.uid
-        && profileAfter(request.auth.uid).data.nationId == request.auth.uid
-        && nationAfter(request.auth.uid).data.tileIds.hasAny([tileId])
-        && request.resource.data.nationName == nationAfter(request.auth.uid).data.name
-        && request.resource.data.color == nationAfter(request.auth.uid).data.color
-        && request.resource.data.keys().hasOnly(['ownerId','nationId','nationName','color','q','r','terrain']);
-      allow update, delete: if false;
-    }
+ match /databases/{database}/documents {
+  function signedIn(){return request.auth!=null;}
+  function owns(uid){return signedIn()&&request.auth.uid==uid;}
+  function profileAfter(uid){return getAfter(/databases/$(database)/documents/profiles/$(uid));}
+  function nationAfter(uid){return getAfter(/databases/$(database)/documents/nations/$(uid));}
+  function expansionAfter(uid){return getAfter(/databases/$(database)/documents/expansionState/$(uid));}
+  function tileAfterOwnedBy(uid,tileId){return getAfter(/databases/$(database)/documents/tileOwnership/$(tileId)).data.ownerId==uid;}
+  match /worlds/season3 {allow read:if true;allow write:if false;}
+  match /profiles/{uid} {
+   allow read:if owns(uid);
+   allow create:if owns(uid)&&request.resource.data.keys().hasOnly(['nationId','createdAt'])&&request.resource.data.nationId==uid&&nationAfter(uid).data.ownerId==uid&&tileAfterOwnedBy(uid,nationAfter(uid).data.capitalTile);
+   allow update,delete:if false;
   }
+  match /nations/{uid} {
+   allow read:if true;
+   allow create:if owns(uid)&&request.resource.data.ownerId==uid&&request.resource.data.name is string&&request.resource.data.name.size()>=3&&request.resource.data.name.size()<=28&&request.resource.data.color.matches('^#[0-9A-Fa-f]{6}$')&&request.resource.data.tileIds is list&&request.resource.data.tileIds.size()==7&&request.resource.data.tileIds.toSet().size()==7&&request.resource.data.capitalTile is string&&request.resource.data.tileIds.hasAny([request.resource.data.capitalTile])&&profileAfter(uid).data.nationId==uid&&tileAfterOwnedBy(uid,request.resource.data.tileIds[0])&&tileAfterOwnedBy(uid,request.resource.data.tileIds[1])&&tileAfterOwnedBy(uid,request.resource.data.tileIds[2])&&tileAfterOwnedBy(uid,request.resource.data.tileIds[3])&&tileAfterOwnedBy(uid,request.resource.data.tileIds[4])&&tileAfterOwnedBy(uid,request.resource.data.tileIds[5])&&tileAfterOwnedBy(uid,request.resource.data.tileIds[6]);
+   allow update:if owns(uid)&&request.resource.data.diff(resource.data).affectedKeys().hasOnly(['capitalCityId','capitalCityName'])&&request.resource.data.capitalCityId is string&&get(/databases/$(database)/documents/cities/$(request.resource.data.capitalCityId)).data.nationId==uid&&get(/databases/$(database)/documents/cities/$(request.resource.data.capitalCityId)).data.name==request.resource.data.capitalCityName;
+   allow update:if owns(uid)&&request.resource.data.diff(resource.data).affectedKeys().hasOnly(['tileIds'])&&request.resource.data.tileIds.size()==resource.data.tileIds.size()+1&&request.resource.data.tileIds.hasAll(resource.data.tileIds)&&expansionAfter(uid).data.status=='completed'&&expansionAfter(uid).data.targetTileId==request.resource.data.tileIds[request.resource.data.tileIds.size()-1];
+   allow delete:if false;
+  }
+  match /tileOwnership/{tileId} {
+   allow read:if true;
+   allow create:if signedIn()&&request.resource.data.ownerId==request.auth.uid&&request.resource.data.nationId==request.auth.uid&&nationAfter(request.auth.uid).data.ownerId==request.auth.uid&&profileAfter(request.auth.uid).data.nationId==request.auth.uid&&nationAfter(request.auth.uid).data.tileIds.hasAny([tileId])&&request.resource.data.nationName==nationAfter(request.auth.uid).data.name&&request.resource.data.color==nationAfter(request.auth.uid).data.color&&request.resource.data.keys().hasOnly(['ownerId','nationId','nationName','color','q','r','terrain']);
+   allow update,delete:if false;
+  }
+  match /cities/{tileId} {
+   allow read:if true;
+   allow create:if owns(request.resource.data.ownerId)&&request.resource.data.nationId==request.auth.uid&&request.resource.data.tileId==tileId&&request.resource.data.name is string&&request.resource.data.name.size()>=2&&request.resource.data.name.size()<=24&&request.resource.data.population==10000&&request.resource.data.capital==false&&get(/databases/$(database)/documents/tileOwnership/$(tileId)).data.nationId==request.auth.uid&&request.resource.data.keys().hasOnly(['tileId','ownerId','nationId','nationName','name','population','capital','createdAt']);
+   allow update:if owns(resource.data.ownerId)&&request.resource.data.diff(resource.data).affectedKeys().hasOnly(['capital'])&&request.resource.data.capital is bool;
+   allow delete:if false;
+  }
+  match /expansionState/{uid} {
+   allow read:if owns(uid);
+   allow create:if owns(uid)&&request.resource.data.ownerId==uid&&request.resource.data.nationId==uid&&request.resource.data.status=='pending'&&request.resource.data.createdAt==request.time&&request.resource.data.targetTileId is string&&request.resource.data.adjacentTileId is string&&get(/databases/$(database)/documents/nations/$(uid)).data.tileIds.hasAny([request.resource.data.adjacentTileId])&&!exists(/databases/$(database)/documents/tileOwnership/$(request.resource.data.targetTileId))&&request.resource.data.terrain in ['grassland','forest','mountain','desert','snow'];
+   allow update:if owns(uid)&&resource.data.status=='completed'&&request.resource.data.status=='pending'&&request.resource.data.createdAt==request.time&&request.resource.data.ownerId==uid&&request.resource.data.nationId==uid&&request.resource.data.targetTileId is string&&request.resource.data.adjacentTileId is string&&get(/databases/$(database)/documents/nations/$(uid)).data.tileIds.hasAny([request.resource.data.adjacentTileId])&&!exists(/databases/$(database)/documents/tileOwnership/$(request.resource.data.targetTileId));
+   allow update:if owns(uid)&&resource.data.status=='pending'&&request.resource.data.status=='completed'&&request.resource.data.targetTileId==resource.data.targetTileId&&request.resource.data.adjacentTileId==resource.data.adjacentTileId&&request.time>=resource.data.createdAt+duration.value(1,'h')&&tileAfterOwnedBy(uid,resource.data.targetTileId)&&nationAfter(uid).data.tileIds.hasAny([resource.data.targetTileId]);
+   allow delete:if false;
+  }
+ }
 }
