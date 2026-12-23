@@ -3,7 +3,7 @@ import{auth,db}from"./firebase.js";
 import{createUserWithEmailAndPassword,signInWithEmailAndPassword,signOut,onAuthStateChanged}from"https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
 import{doc,getDoc,setDoc,serverTimestamp}from"https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 const $=id=>document.getElementById(id),canvas=$("map"),ctx=canvas.getContext("2d"),stage=$("stage"),S=8.4,SQ=Math.sqrt(3);
-let world,selected=null,user=null,mode="signin",dpr=1,view={scale:1,x:0,y:0},drag=false,moved=false,last={x:0,y:0},start={x:0,y:0},layers={terrain:true,elevation:true,grid:true,rivers:true};
+let world,tileLookup=new Map(),selected=null,user=null,mode="signin",dpr=1,view={scale:1,x:0,y:0},drag=false,moved=false,last={x:0,y:0},start={x:0,y:0},layers={terrain:true,elevation:true,grid:true,rivers:true};
 const colors={ocean:"#236b98",lake:"#438fbb",grassland:"#80b45d",forest:"#2d6544",mountain:"#8b9698",desert:"#c9a565",snow:"#dce8ec"},emoji={ocean:"🌊",lake:"💧",grassland:"🌿",forest:"🌲",mountain:"⛰️",desert:"🏜️",snow:"❄️"},levels=["Ocean","Coastal","Lowland","Hills","Highlands","Mountains","Extreme mountains"];
 function shade(hex,n){let v=parseInt(hex.slice(1),16),r=Math.max(0,Math.min(255,(v>>16)+n)),g=Math.max(0,Math.min(255,((v>>8)&255)+n)),b=Math.max(0,Math.min(255,(v&255)+n));return"rgb("+r+","+g+","+b+")"}
 function center(q,r){return{x:SQ*S*(q+r/2),y:1.5*S*r}}
@@ -12,7 +12,7 @@ function resize(){let r=stage.getBoundingClientRect();dpr=Math.min(devicePixelRa
 function fit(){if(!world)return;view.scale=Math.min(stage.clientWidth/(S*SQ*world.radius*2.08+50),stage.clientHeight/(S*1.5*world.radius*2.08+50));view.x=stage.clientWidth/2;view.y=stage.clientHeight/2;draw()}
 function draw(){if(!world)return;let w=canvas.width/dpr,h=canvas.height/dpr;ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,w,h);ctx.fillStyle="#0b1d2a";ctx.fillRect(0,0,w,h);ctx.save();ctx.translate(view.x,view.y);ctx.scale(view.scale,view.scale);
  for(let t of world.tiles){let p=center(t.q,t.r),c=layers.terrain?(colors[t.terrain]||colors.grassland):"#71877e";if(layers.elevation&&t.land)c=shade(c,(t.elevation-2)*5);if(t.beach)c=shade(c,12);hex(p.x,p.y,S);ctx.fillStyle=c;ctx.fill();if(layers.grid){ctx.strokeStyle="rgba(7,19,27,.5)";ctx.lineWidth=.65;ctx.stroke()}}
- if(layers.rivers){ctx.fillStyle="#75c9ed";for(let t of world.tiles)if(t.river){let p=center(t.q,t.r);ctx.beginPath();ctx.arc(p.x,p.y,2.1,0,Math.PI*2);ctx.fill()}}
+ if(layers.rivers){ctx.strokeStyle="#75c9ed";ctx.lineWidth=2.1;ctx.lineCap="round";ctx.beginPath();for(let t of world.tiles){if(!t.river)continue;let p=center(t.q,t.r);for(let[dq,dr]of[[1,0],[-1,0],[0,1],[0,-1],[1,-1],[-1,1]]){let n=tileLookup.get((t.q+dq)+":"+(t.r+dr));if(n&&n.river&&(t.q<n.q||(t.q===n.q&&t.r<n.r))){let np=center(n.q,n.r);ctx.moveTo(p.x,p.y);ctx.lineTo(np.x,np.y)}}}ctx.stroke()}
  if(selected){let p=center(selected.q,selected.r);hex(p.x,p.y,S);ctx.strokeStyle="#fff0a3";ctx.lineWidth=2.1;ctx.stroke();ctx.fillStyle="rgba(255,240,163,.17)";ctx.fill()}
  ctx.restore()}
 function worldPoint(x,y){return{x:(x-view.x)/view.scale,y:(y-view.y)/view.scale}}
@@ -20,7 +20,7 @@ function pick(x,y){let p=worldPoint(x,y),r=Math.round(p.y/(1.5*S)),q=Math.round(
 function inspect(t){selected=t;draw();$("empty").hidden=!!t;$("details").hidden=!t;if(!t)return;let title=s=>s[0].toUpperCase()+s.slice(1);$("tileName").textContent=t.id;$("coords").textContent="q: "+t.q+" · r: "+t.r;$("pill").textContent=title(t.terrain);$("emoji").textContent=emoji[t.terrain];$("preview").style.background="linear-gradient(135deg,"+shade(colors[t.terrain],-18)+","+shade(colors[t.terrain],18)+")";$("terrain").textContent=title(t.terrain);$("elevation").textContent=levels[t.elevation];$("river").textContent=t.river?"River present":"None"}
 function stats(){$("tileCount").textContent=world.stats.tileCount.toLocaleString();$("landCount").textContent=world.stats.landCount.toLocaleString();$("continentCount").textContent=world.stats.continentCount;$("seed").textContent=world.seed;$("seedLabel").textContent="Seed "+world.seed}
 function newSeed(){let a=new Uint32Array(1);crypto.getRandomValues(a);return a[0]}
-function create(seed= newSeed()){$("loading").hidden=false;requestAnimationFrame(()=>{world=generateWorld(seed);inspect(null);stats();fit();$("loading").hidden=true;$("saveStatus").textContent="World generated locally. Save its seed to Firebase when Firestore is configured."})}
+function create(seed= newSeed()){$("loading").hidden=false;requestAnimationFrame(()=>{world=generateWorld(seed);tileLookup=new Map(world.tiles.map(t=>[t.q+":"+t.r,t]));inspect(null);stats();fit();$("loading").hidden=true;$("saveStatus").textContent="World generated locally. Save its seed to Firebase when Firestore is configured."})}
 function zoom(f,x=stage.clientWidth/2,y=stage.clientHeight/2){let p=worldPoint(x,y);view.scale=Math.max(.24,Math.min(5,view.scale*f));view.x=x-p.x*view.scale;view.y=y-p.y*view.scale;draw()}
 canvas.addEventListener("pointerdown",e=>{drag=true;moved=false;start={x:e.clientX,y:e.clientY};last={...start};canvas.setPointerCapture(e.pointerId);canvas.classList.add("dragging")});
 canvas.addEventListener("pointermove",e=>{if(!drag)return;if(Math.hypot(e.clientX-start.x,e.clientY-start.y)>4)moved=true;view.x+=e.clientX-last.x;view.y+=e.clientY-last.y;last={x:e.clientX,y:e.clientY};draw()});
